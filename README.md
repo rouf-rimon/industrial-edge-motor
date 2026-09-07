@@ -1,42 +1,42 @@
-# Adaptive Kinematic Slip Estimator & Dynamic Covariance EKF
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://industrial-edge-motor.streamlit.app)
 
-An adaptive state-estimation pipeline for Autonomous Mobile Robots (AMRs) encountering dynamic traction loss. Pairs differential-drive forward kinematics with 6-DoF inertial residuals, an advisory Random Forest slip classifier, and an adaptive Extended Kalman Filter that dynamically inflates odometry noise covariance during wheel spin.
+# Edge-AI Industrial Motor Controller: Self-Diagnosing & Self-Protecting
+
+An industrial condition-monitoring and asymmetric protection system for 3-phase electric drives. Couples continuous-time motor plant dynamics (slip, thermal ODEs, bearing defect kinematics) with embedded DSP (Kurtosis, Crest Factor, 256-point Hann FFT). Combines deterministic SIL-style safety interlocks (< 1 ms overcurrent/overtemperature trip) with an advisory Random Forest ML classifier for early degradation diagnosis.
 
 ---
 
 ## The Engineering Problem
 
-Standard mobile robot localization stacks assume non-holonomic no-slip constraints. When an AMR traverses low-friction surfaces (wet epoxy, plastic wrapping, oil patches), the driven wheels spin out. Because classical filters treat measurement noise covariance as a constant, corrupt encoder velocity updates are integrated directly into the state vector, causing severe trajectory drift.
+Modern industrial drives often rely on software intelligence or machine learning for safety monitoring. In high-power electrical systems, routing safety checks through probabilistic models violates functional safety standards (such as IEC 61508). This project enforces an **asymmetric architecture**: hard safety limits execute deterministically in fast C-level loops, while machine learning acts strictly in an advisory role for predictive maintenance.
 
 ---
 
-## System Dataflow
+## System Architecture
 
 ```text
-+------------------------+      +-------------------------+
-| Differential Encoders  |      | 6-DoF IMU (Yaw Rate wz) |
-+-----------+------------+      +------------+------------+
-            |                                |
-            v                                v
-+---------------------------------------------------------+
-| Forward Kinematics Model (Unicycle Plant Dynamics)      |
-| Residual Extraction: d_omega = |omega_encoders - wz_imu||
-+---------------------------+-----------------------------+
-                            | 5-D Residual Vector
++-------------------------------------------------------+
+|  Physical Motor Dynamics (Induction Plant Simulation)  |
+|  - Slip Dynamics, Thermal Mass ODE, Fault Generator   |
++---------------------------+---------------------------+
+                            | (Ia, Ib, Ic, Temp, Vib)
                             v
-+---------------------------------------------------------+
-| Edge Random Forest Classifier (20 Estimators)           |
-| Continuous Traction Loss Probability: lambda in [0, 1]  |
-+---------------------------+-----------------------------+
++-------------------------------------------------------+
+|  Embedded DSP Pipeline (256-Sample Window @ 1 kHz)     |
+|  - Time-Domain: RMS, Peak, Crest Factor, Kurtosis     |
+|  - Frequency-Domain: 256-pt Hann FFT & Harmonic Peak  |
++---------------------------+---------------------------+
                             |
-                            v
-+---------------------------------------------------------+
-| Dynamic Covariance Adaptation                           |
-| R_odom(t) = R_nominal * (1.0 + 500.0 * lambda)          |
-+---------------------------+-----------------------------+
-                            |
-                            v
-+---------------------------------------------------------+
-| Extended Kalman Filter (EKF) State Update (50 Hz)       |
-| Dynamic de-weighting prevents dead-reckoning divergence |
-+---------------------------------------------------------+
+             +--------------+--------------+
+             |                             |
+             v                             v
++-------------------------+   +-------------------------+
+| Deterministic Safety    |   | Edge Diagnostic AI      |
+| Engine (SIL-Style C99)  |   | (Random Forest, 25 T)   |
+| - Overcurrent (>16A RMS)|   | - Early Bearing Spall   |
+| - Overtemp (>95°C)      |   | - Cooling Fin Loss      |
+| - Sensor Clamped Check  |   | - Soft Severity Scoring |
++------------+------------+   +------------+------------+
+             |                             |
+             v (Highest Priority)          v (Advisory)
+     [ EMERGENCY_STOP ]             [ WARNING / ALARM ]
